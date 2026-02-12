@@ -1,193 +1,176 @@
 <!DOCTYPE html>
 <html>
 <head>
-<meta charset="UTF-8">
-<title>People & Skills Dashboard</title>
-
-<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
-<style>
-body {
-  font-family: Arial;
-  background: #0f172a;
-  color: white;
-  padding: 20px;
-}
-h1 { margin-bottom: 10px; }
-
-.container {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 15px;
-}
-
-.card {
-  background: #020617;
-  padding: 15px;
-  border-radius: 12px;
-  box-shadow: 0 0 15px rgba(0,255,255,0.1);
-}
-.card h2 { font-size: 28px; margin: 0; }
-.card p { color: #94a3b8; margin: 5px 0 0; }
-
-select {
-  padding: 8px;
-  border-radius: 6px;
-  border: none;
-  margin-right: 10px;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  background: #020617;
-  border-radius: 12px;
-  overflow: hidden;
-  margin-top: 15px;
-}
-th, td {
-  padding: 10px;
-  border-bottom: 1px solid #1e293b;
-}
-th { color: cyan; }
-</style>
+  <title>People & Skills Dashboard</title>
+  <meta charset="UTF-8">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: linear-gradient(135deg, #0f172a, #1e293b);
+      color: white;
+      margin: 0;
+      padding: 20px;
+    }
+    h1 {
+      text-align: center;
+      margin-bottom: 20px;
+    }
+    .cards {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .card {
+      background: #020617;
+      padding: 20px 30px;
+      border-radius: 12px;
+      text-align: center;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+      min-width: 180px;
+    }
+    .card h2 {
+      font-size: 28px;
+      margin: 10px 0;
+    }
+    .charts {
+      display: flex;
+      gap: 30px;
+      margin-top: 40px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .chart-box {
+      background: #020617;
+      padding: 20px;
+      border-radius: 12px;
+      width: 420px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 30px;
+      background: #020617;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    th, td {
+      padding: 12px;
+      border-bottom: 1px solid #334155;
+      text-align: left;
+    }
+    th {
+      background: #020617;
+    }
+  </style>
 </head>
 <body>
 
 <h1>📊 People & Skills Advanced Dashboard</h1>
 
-<div class="container" id="kpis"></div>
+<div class="cards">
+  <div class="card">
+    <p>Total Employees</p>
+    <h2 id="total">0</h2>
+  </div>
+  <div class="card">
+    <p>Cross Trained</p>
+    <h2 id="cross">0</h2>
+  </div>
+  <div class="card">
+    <p>Non-Cross Trained</p>
+    <h2 id="noncross">0</h2>
+  </div>
+</div>
 
-<br>
-<select id="roleFilter"></select>
-<select id="locationFilter"></select>
-<select id="gradeFilter"></select>
+<div class="charts">
+  <div class="chart-box">
+    <canvas id="pieChart"></canvas>
+  </div>
+</div>
 
-<br><br>
-<canvas id="roleChart"></canvas>
-<br>
-<canvas id="gradeChart"></canvas>
-
-<h2>🏆 Top Performers</h2>
-<table id="rankingTable"></table>
-
-<h2>📋 Full Data</h2>
-<table id="dataTable"></table>
+<h2 style="margin-top:40px;">📋 Employee Sample Data</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Name</th>
+      <th>Cross Trained Status</th>
+    </tr>
+  </thead>
+  <tbody id="tableBody"></tbody>
+</table>
 
 <script>
 const SHEET_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSK0MU6eYe6O4dR0WdrB71xIaPOrJQUFbr9DSR5hPrrOKy8Eq77jyZWwZw0hltO4Y3_T6Dfwvi6qI5c/pub?output=csv";
 
-let rawData = [];
-let charts = {};
+fetch(SHEET_URL)
+  .then(res => res.text())
+  .then(csv => {
+    const rows = csv.split("\n").map(r => r.split(","));
 
-function loadData() {
-  Papa.parse(SHEET_URL, {
-    download: true,
-    header: true,
-    skipEmptyLines: true,
-    complete: function(results) {
-      rawData = results.data;
-      console.log("DATA LOADED:", rawData);
-      initFilters();
-      renderDashboard(rawData);
+    const headers = rows[0].map(h => h.trim().toLowerCase());
+
+    // 🔥 Find column index dynamically
+    const nameIndex = headers.findIndex(h => h.includes("name"));
+    const crossIndex = headers.findIndex(h => h.includes("cross"));
+
+    if (nameIndex === -1 || crossIndex === -1) {
+      alert("❌ Column not found. Please check sheet column names.");
+      return;
     }
-  });
-}
 
-function initFilters() {
-  fillSelect("roleFilter", [...new Set(rawData.map(d => d.Role).filter(Boolean))]);
-  fillSelect("locationFilter", [...new Set(rawData.map(d => d["Tech Location"]).filter(Boolean))]);
-  fillSelect("gradeFilter", [...new Set(rawData.map(d => d.AVG).filter(Boolean))]);
-}
+    let total = 0;
+    let cross = 0;
+    let noncross = 0;
+    let tableHTML = "";
 
-function fillSelect(id, values) {
-  const sel = document.getElementById(id);
-  sel.innerHTML = <option value="">All</option> + values.map(v => <option>${v}</option>).join("");
-  sel.onchange = applyFilters;
-}
+    rows.slice(1).forEach(r => {
+      const name = r[nameIndex]?.trim();
+      const status = r[crossIndex]?.trim();
 
-function applyFilters() {
-  const role = roleFilter.value;
-  const loc = locationFilter.value;
-  const grade = gradeFilter.value;
+      if (!name) return;
 
-  const filtered = rawData.filter(d =>
-    (!role || d.Role === role) &&
-    (!loc || d["Tech Location"] === loc) &&
-    (!grade || d.AVG === grade)
-  );
+      total++;
 
-  renderDashboard(filtered);
-}
+      if (status && status.toLowerCase().includes("cross")) {
+        cross++;
+      } else if (status && status.toLowerCase().includes("yes")) {
+        cross++;
+      } else {
+        noncross++;
+      }
 
-function renderDashboard(data) {
-  const total = data.length;
-  const roleCount = {};
-  const gradeCount = {};
+      if (total <= 20) {
+        tableHTML += <tr><td>${name}</td><td>${status}</td></tr>;
+      }
+    });
 
-  data.forEach(d => {
-    roleCount[d.Role] = (roleCount[d.Role] || 0) + 1;
-    gradeCount[d.AVG] = (gradeCount[d.AVG] || 0) + 1;
-  });
+    document.getElementById("total").innerText = total;
+    document.getElementById("cross").innerText = cross;
+    document.getElementById("noncross").innerText = noncross;
+    document.getElementById("tableBody").innerHTML = tableHTML;
 
-  document.getElementById("kpis").innerHTML = `
-    <div class="card"><h2>${total}</h2><p>Total Employees</p></div>
-    <div class="card"><h2>${Object.keys(roleCount).length}</h2><p>Total Roles</p></div>
-    <div class="card"><h2>${gradeCount["A"] || 0}</h2><p>Grade A</p></div>
-    <div class="card"><h2>${gradeCount["B"] || 0}</h2><p>Grade B</p></div>
-  `;
-
-  drawChart("roleChart", "Employees by Role", roleCount);
-  drawChart("gradeChart", "Grade Distribution", gradeCount);
-
-  renderTable("dataTable", data);
-  renderRanking(data);
-}
-
-function drawChart(id, title, obj) {
-  if (charts[id]) charts[id].destroy();
-  charts[id] = new Chart(document.getElementById(id), {
-    type: "bar",
-    data: {
-      labels: Object.keys(obj),
-      datasets: [{
-        label: title,
-        data: Object.values(obj)
-      }]
-    }
-  });
-}
-
-function renderTable(id, data) {
-  if (!data.length) return;
-  const headers = Object.keys(data[0]);
-  let html = "<tr>" + headers.map(h => <th>${h}</th>).join("") + "</tr>";
-  data.forEach(row => {
-    html += "<tr>" + headers.map(h => <td>${row[h] || ""}</td>).join("") + "</tr>";
-  });
-  document.getElementById(id).innerHTML = html;
-}
-
-function renderRanking(data) {
-  const scoreMap = {A:100, B:80, C:60, D:40};
-
-  const ranked = data.map(d => ({
-    name: d.Name,
-    role: d.Role,
-    grade: d.AVG,
-    score: scoreMap[d.AVG] || 0
-  })).sort((a,b) => b.score - a.score);
-
-  let html = "<tr><th>Rank</th><th>Name</th><th>Role</th><th>Grade</th><th>Score</th></tr>";
-  ranked.slice(0,10).forEach((r,i) => {
-    html += <tr><td>${i+1}</td><td>${r.name}</td><td>${r.role}</td><td>${r.grade}</td><td>${r.score}</td></tr>;
-  });
-
-  document.getElementById("rankingTable").innerHTML = html;
-}
-
-loadData();
+    const ctx = document.getElementById("pieChart").getContext("2d");
+    new Chart(ctx, {
+      type: "pie",
+      data: {
+        labels: ["Cross Trained", "Non-Cross Trained"],
+        datasets: [{
+          data: [cross, noncross],
+          backgroundColor: ["#22c55e", "#ef4444"]
+        }]
+      },
+      options: {
+        plugins: {
+          legend: {
+            labels: { color: "white" }
+          }
+        }
+      }
+    });
+  })
+  .catch(err => console.error("Error:", err));
 </script>
 
 </body>
